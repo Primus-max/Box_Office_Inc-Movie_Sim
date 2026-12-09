@@ -32,6 +32,21 @@ describe("Social Media Engine Tests (issue #534)", () => {
     const seq2 = [rng2(), rng2(), rng2()];
 
     assert.deepStrictEqual(seq1, seq2);
+    assert.ok(seq1.every(value => Number.isFinite(value) && value >= 0 && value < 1));
+  });
+
+  it("generates bounded engagement with an ObjectId seed", () => {
+    const userId = "6b1980d719b2a48b234d6af1";
+    const sample = (week, salt = 0) => calculatePlatformEngagement(
+      SOCIAL_PLATFORMS.TIKTOK, ["Comedy"], 10_000, createSeededRng(userId, week, salt)
+    );
+
+    const first = sample(21);
+    assert.ok(first.engagement > 0 && first.engagement <= 100);
+    assert.ok(Number.isInteger(first.impressions) && first.impressions > 0);
+    assert.deepStrictEqual(first, sample(21));
+    assert.notDeepStrictEqual(first, sample(22));
+    assert.notDeepStrictEqual(first, sample(21, 1));
   });
 
   it("calculates distinct engagement per platform", () => {
