@@ -6,6 +6,7 @@
  * state, applies bounded hype/reputation effects, and decays momentum weekly.
  */
 
+import { createHash } from "node:crypto";
 import SocialMediaAccount from "../../../models/SocialMediaAccount.js";
 import SocialMediaEvent from "../../../models/SocialMediaEvent.js";
 import TalentRelationship, { RELATIONSHIP_TYPES } from "../../../models/TalentRelationship.js";
@@ -38,7 +39,8 @@ export const deterministicRandom = (seed) => {
  */
 export const createSeededRng = (userId, week, salt = 0) => {
   let counter = 0;
-  const baseSeed = String(userId).slice(-6) + week * 997 + salt * 131;
+  const userSeed = createHash("sha256").update(String(userId)).digest().readUInt32BE();
+  const baseSeed = userSeed + week * 997 + salt * 131;
   return () => deterministicRandom(baseSeed + counter++);
 };
 
