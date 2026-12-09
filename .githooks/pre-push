@@ -1,0 +1,10 @@
+#!/bin/sh
+
+case "$2" in
+  https://github.com/Primus-max/Box_Office_Inc-Movie_Sim.git)
+    exit 0
+    ;;
+esac
+
+printf '%s\n' 'Push blocked. This checkout publishes only to Primus-max/Box_Office_Inc-Movie_Sim via HTTPS.' >&2
+exit 1
