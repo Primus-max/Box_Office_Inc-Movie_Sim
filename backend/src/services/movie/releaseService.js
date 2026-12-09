@@ -127,23 +127,30 @@ export const performMovieRelease = async (movie, studio, gameState, session = nu
   // 4. Update Careers
   processCareerImpact(gameState, movie, writer, director, leadActor, crewTeam);
 
-  // 5. Release Talent (Set back to AVAILABLE)
-  if (director) {
+  // Talent may have started another project while this film waited for release.
+  const otherProductions = await Movie.find({
+    _id: { $in: gameState.activeMovies, $ne: movie._id },
+    studioId: movie.studioId,
+    status: { $in: ["PLANNING", "PRE_PRODUCTION", "PRODUCTION", "POST_PRODUCTION"] },
+  }).select("directorId leadActorId supportingActorIds crewTeamId").session(session).lean();
+  const bookedActors = new Set(otherProductions.flatMap(active => [active.leadActorId, ...(active.supportingActorIds ?? [])]));
+
+  if (director && !otherProductions.some(active => active.directorId === director.id)) {
     director.status = "AVAILABLE";
     director.busyUntilWeek = null;
   }
-  if (leadActor) {
+  if (leadActor && !bookedActors.has(leadActor.id)) {
     leadActor.status = "AVAILABLE";
     leadActor.busyUntilWeek = null;
   }
-  if (crewTeam) {
+  if (crewTeam && !otherProductions.some(active => active.crewTeamId === crewTeam.id)) {
     crewTeam.status = "AVAILABLE";
     crewTeam.busyUntilWeek = null;
   }
   if (movie.supportingActorIds && movie.supportingActorIds.length > 0) {
     movie.supportingActorIds.forEach(actorId => {
       const sActor = gameState.ownedActors.find(a => a.id === actorId);
-      if (sActor) {
+      if (sActor && !bookedActors.has(actorId)) {
         sActor.status = "AVAILABLE";
         sActor.busyUntilWeek = null;
       }
@@ -163,11 +170,13 @@ export const performMovieRelease = async (movie, studio, gameState, session = nu
   addNotification(gameState, `"${movie.title}" released! Critic Score: ${movie.criticScore} (${movie.criticLabel})`);
   addNotification(gameState, `"${movie.title}" earned ₹${movie.worldwideGross.toLocaleString()} worldwide. Verdict: ${movie.verdict}`);
 
+  if (session) await movie.save({ session });
+
   // Generate news article for the release
-  await generateNewsFromRelease(movie, studio, gameState.currentWeek);
+  await generateNewsFromRelease(movie, studio, gameState.currentWeek, session);
 
   if (franchiseDoc) {
-    await generateNewsFromFranchise(movie, studio, franchiseDoc, gameState.currentWeek);
+    await generateNewsFromFranchise(movie, studio, franchiseDoc, gameState.currentWeek, session);
   }
 
   // Add to historic records
@@ -181,8 +190,9 @@ export const performMovieRelease = async (movie, studio, gameState, session = nu
       roi: movie.roi,
       releaseWeek: movie.releaseWeek,
       isRival: false
-    });
+    }, session);
   } catch (recordErr) {
+    if (session) throw recordErr;
     console.error("Failed to save historic record for player", recordErr.message);
   }
 
