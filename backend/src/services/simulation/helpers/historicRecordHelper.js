@@ -4,10 +4,11 @@ import HistoricRecord from "../../../models/HistoricRecord.js";
  * Evaluates a released movie (player or rival) and records it if it enters
  * the top 50 all-time board for worldwide gross, opening weekend, or ROI.
  */
-export const addHistoricRecord = async (movieData) => {
+export const addHistoricRecord = async (movieData, session = null) => {
+  const inSession = query => session ? query.session(session) : query;
   try {
     const year = Math.floor((movieData.releaseWeek - 1) / 52) + 1;
-    const count = await HistoricRecord.countDocuments();
+    const count = await inSession(HistoricRecord.countDocuments());
     let qualifies = false;
 
     const currentGross = movieData.worldwideGross || movieData.boxOffice || 0;
@@ -17,9 +18,9 @@ export const addHistoricRecord = async (movieData) => {
     if (count < 50) {
       qualifies = true;
     } else {
-      const lowestTopGross = await HistoricRecord.find().sort({ worldwideGross: -1 }).skip(49).limit(1).select("worldwideGross").lean();
-      const lowestTopOpening = await HistoricRecord.find().sort({ openingWeekend: -1 }).skip(49).limit(1).select("openingWeekend").lean();
-      const lowestTopRoi = await HistoricRecord.find().sort({ roi: -1 }).skip(49).limit(1).select("roi").lean();
+      const lowestTopGross = await inSession(HistoricRecord.find().sort({ worldwideGross: -1 }).skip(49).limit(1).select("worldwideGross").lean());
+      const lowestTopOpening = await inSession(HistoricRecord.find().sort({ openingWeekend: -1 }).skip(49).limit(1).select("openingWeekend").lean());
+      const lowestTopRoi = await inSession(HistoricRecord.find().sort({ roi: -1 }).skip(49).limit(1).select("roi").lean());
 
       if (
         (lowestTopGross.length && currentGross > lowestTopGross[0].worldwideGross) ||
@@ -31,7 +32,7 @@ export const addHistoricRecord = async (movieData) => {
     }
 
     if (qualifies) {
-      await HistoricRecord.create({
+      const record = {
         title: movieData.title,
         studioId: movieData.studioId,
         studioName: movieData.studioName,
@@ -41,9 +42,12 @@ export const addHistoricRecord = async (movieData) => {
         releaseWeek: movieData.releaseWeek,
         year,
         isRival: movieData.isRival || false
-      });
+      };
+      if (session) await new HistoricRecord(record).save({ session });
+      else await HistoricRecord.create(record);
     }
   } catch (error) {
+    if (session) throw error;
     console.error("Failed to add historic record:", error);
   }
 };

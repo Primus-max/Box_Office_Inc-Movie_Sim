@@ -17,6 +17,7 @@ import { generateMovieTitle } from "../services/movie/movieService.js";
 import { generateNewsFromRelease } from "../services/simulation/engines/newsEngine.js";
 import { withTransaction } from "../utils/financeTransactionHelper.js";
 import Notification from "../models/Notification.js";
+import TalentHistory from "../models/TalentHistory.js";
 import logger from "../utils/logger.js";
 import { performMovieRelease } from "../services/movie/releaseService.js";
 import { addHistoricRecord } from "../services/simulation/helpers/historicRecordHelper.js";
@@ -257,29 +258,32 @@ export const generateTitle = async (req, res) => {
 export const releaseMovie = async (req, res) => {
     const { id } = req.params;
     try {
-
-        // Ownership is enforced in the query, not after it.
-        //
-        // Filtering by studioId means a movie belonging to another studio is
-        // never loaded, so the 404 below covers both "no such movie" and "not
-        // yours" — a caller probing IDs learns nothing either way.
-        const ownerStudio = await Studio.findOne({ owner: req.user._id }).select("_id").lean();
-        if (!ownerStudio) return res.status(404).json({ success: false, message: "Studio not found" });
-
-        const movie = await Movie.findOne({ _id: id, studioId: ownerStudio._id });
-        if (!movie) return res.status(404).json({ success: false, message: "Movie not found" });
-        if (movie.status !== "READY_FOR_RELEASE") {
-            return res.status(400).json({ success: false, message: "Movie is not ready for release" });
-        }
-
         const result = await withTransaction(async (session) => {
-            const gameState = await findGameState(req.user._id);
-            const studio = await Studio.findOne({ owner: req.user._id });
+            const studio = await Studio.findOne({ owner: req.user._id }).session(session);
+            if (!studio) return { status: 404, message: "Studio not found" };
+
+            const movie = await Movie.findOne({ _id: id, studioId: studio._id }).session(session);
+            if (!movie) return { status: 404, message: "Movie not found" };
+            if (movie.status !== "READY_FOR_RELEASE") {
+                return { status: 400, message: "Movie is not ready for release" };
+            }
+
+            const gameState = await GameState.findOne({ user: req.user._id }).session(session);
+            if (!gameState) return { status: 404, message: "Game state not found" };
 
             const releaseResult = await performMovieRelease(movie, studio, gameState, session);
+            await studio.save({ session });
+            await gameState.save({ session });
+            if (gameState._pendingNotifications?.length) {
+                await Notification.insertMany(gameState._pendingNotifications, { session });
+            }
+            if (gameState._pendingTalentHistories?.length) {
+                await TalentHistory.insertMany(gameState._pendingTalentHistories, { session });
+            }
             return releaseResult;
         });
 
+        if (result.status) return res.status(result.status).json({ success: false, message: result.message });
         res.status(200).json({ success: true, movie: result.movie, growth: result.growth });
     } catch (error) {
         logger.error("Release Movie Error", { error: error.message, movieId: id });

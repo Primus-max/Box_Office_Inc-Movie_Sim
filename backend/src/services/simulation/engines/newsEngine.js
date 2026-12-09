@@ -87,9 +87,11 @@ export const publishNewsArticle = async ({
   entityLinks = [],
   studio = null,
   movie = null,
+  session = null,
 }) => {
   if (dedupeKey) {
-    const existing = await NewsItem.findOne({ dedupeKey });
+    const query = NewsItem.findOne({ dedupeKey });
+    const existing = await (session ? query.session(session) : query);
     if (existing) return existing;
   }
 
@@ -98,7 +100,7 @@ export const publishNewsArticle = async ({
   const hypeEffect = calculateHypeEffect(sentiment, effectiveReach, source.credibility);
   const reputationEffect = calculateReputationEffect(sentiment, effectiveReach, source.credibility);
 
-  const article = await NewsItem.create({
+  const articleData = {
     type,
     headline,
     body,
@@ -118,7 +120,11 @@ export const publishNewsArticle = async ({
     hypeEffect,
     reputationEffect,
     entityLinks,
-  });
+  };
+  const article = session
+    ? new NewsItem(articleData)
+    : await NewsItem.create(articleData);
+  if (session) await article.save({ session });
 
   applyNewsEffects(article, studio, movie);
 
@@ -145,7 +151,7 @@ const reviewTemplateKey = (criticScore) => {
 /**
  * Generate news article for a movie release (box office + review).
  */
-export const generateNewsFromRelease = async (movie, studio, week) => {
+export const generateNewsFromRelease = async (movie, studio, week, session = null) => {
   try {
     if (!movie || !studio) return null;
 
@@ -179,6 +185,7 @@ export const generateNewsFromRelease = async (movie, studio, week) => {
       ],
       studio,
       movie,
+      session,
     });
 
     const reviewTemplate = NEWS_TEMPLATES[NEWS_CATEGORIES.REVIEW][reviewTemplateKey(movie.criticScore || 0)];
@@ -201,10 +208,12 @@ export const generateNewsFromRelease = async (movie, studio, week) => {
       ],
       studio,
       movie,
+      session,
     });
 
     return boxArticle;
   } catch (error) {
+    if (session) throw error;
     console.error("Error generating news from release:", error);
     return null;
   }
@@ -213,7 +222,7 @@ export const generateNewsFromRelease = async (movie, studio, week) => {
 /**
  * Generate news for franchise milestone on release.
  */
-export const generateNewsFromFranchise = async (movie, studio, franchise, week) => {
+export const generateNewsFromFranchise = async (movie, studio, franchise, week, session = null) => {
   if (!movie || !studio || !franchise) return null;
 
   const template = NEWS_TEMPLATES[NEWS_CATEGORIES.FRANCHISE].milestone;
@@ -241,6 +250,7 @@ export const generateNewsFromFranchise = async (movie, studio, franchise, week) 
     ],
     studio,
     movie,
+    session,
   });
 };
 
