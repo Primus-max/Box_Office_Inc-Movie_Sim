@@ -40,8 +40,9 @@ export const generateBoxOffice = (
   director,
   marketMultiplier = 1,
   demographicMultiplier = 1,
-  franchise = {}
+  franchise
 ) => {
+  franchise ??= {};
   const qualityFactor = movie.quality / 100;
   const criticFactor = movie.criticScore / 100;
   const audienceFactor = movie.audienceScore / 100;

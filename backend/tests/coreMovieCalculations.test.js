@@ -80,6 +80,16 @@ describe("Core Calculation: Box Office Revenue Engine", () => {
     assert.strictEqual(result.domesticGross + result.internationalGross, result.worldwideGross);
   });
 
+  test("a standalone release with a null franchise uses the default box office calculation", () => {
+    const movie = { budget: 5_000_000, quality: 70, criticScore: 80, audienceScore: 65, hype: 60 };
+    const leadActor = { popularity: 50 };
+
+    const result = generateBoxOffice(movie, leadActor, {}, 1, 1, null);
+
+    assert.ok(result.worldwideGross > 0);
+    assert.deepStrictEqual(result, generateBoxOffice(movie, leadActor, {}));
+  });
+
   test("Edge case: empty cast (zero popularity lead actor) and zero director impact", () => {
     const movie = {
       budget: 5_000_000,
